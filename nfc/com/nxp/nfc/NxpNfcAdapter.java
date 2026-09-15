@@ -2,7 +2,7 @@
  *
  *  The original Work has been changed by NXP.
  *
- *  Copyright 2013-2021,2023 NXP
+ *  Copyright 2013-2021,2023, 2026 NXP
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -32,6 +32,7 @@ import com.nxp.nfc.TdaResult;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
 public final class NxpNfcAdapter {
   private static final String TAG = "NXPNFC";
@@ -51,6 +52,19 @@ public final class NxpNfcAdapter {
   private static INxpNfcAdapter sNxpService;
   private static INfcAdapter sService;
   private static INxpNfcTDA sNxpTdaService;
+  private IHidTagCallback mHidTagCallback = new IHidTagCallback.Stub() {
+      @Override
+      public void onHidTagNotification(byte[] ntf) {
+          if (mHidTagAppCallback != null && mAppExecutor != null) {
+              mAppExecutor.execute(() -> {
+                  mHidTagAppCallback.onHidTagNotification(ntf);
+              });
+          }
+      }
+  };
+  private HidTagCallback mHidTagAppCallback = null;
+  private Executor mAppExecutor = null;
+  private byte STATUS_UNKWNON_ERROR = (byte)0xFF;
 
   private NxpNfcAdapter() {}
   /**
@@ -231,6 +245,121 @@ public final class NxpNfcAdapter {
         return null;
       }
     }
+    /**
+     * API for transcive with HID Tag if tag is active
+     * before using this api application must register the callback
+     * through registerHidTagNotificationCallback and enable the HID
+     * tag polling using setHidPollMode only if the HID tag supported
+     * by the platform app can check if HID check is supported via
+     * isHidSupported API.
+     * NOTE : This api should be use only if isHidSupported()
+     *        and HID poll is enabled and RF activation
+     *        Notification received by application via
+     *        HidTagCallback.
+	 *
+     * @param data :         Data to transceive with hid tag
+     * @return byte[] :-     Returns transceive response,
+     *                       In case tag is not active or selected
+     *                       response 6A82 will be returned
+     *                       or if MW transcive failed due to I/O
+     *                       it will return 6FFF
+     */
+    @RequiresPermission(android.Manifest.permission.NFC)
+    public synchronized byte[] hidTagTransceive(byte[] data) {
+      try {
+        return sNxpService.hidTagTransceive(data);
+      } catch (RemoteException e) {
+        e.printStackTrace();
+        attemptDeadServiceRecovery(e);
+        return null;
+      }
+    }
+
+    /**
+     * API for register the callback to get the RF notification
+     * of HID TAG
+     * @param callback :     Implemenated callback object of
+     *                       com.nxp.nfc.NxpNfcAdapter.HidTagCallback
+     *
+     * @param executor :     executor thread on which the callback
+     *                       will be trigger.
+     * @return boolean :-    Returns true if register successfully,
+     *                       otherwise false
+     */
+    @RequiresPermission(android.Manifest.permission.NFC)
+    public boolean registerHidTagNotificationCallback(HidTagCallback callback, Executor executor) {
+        if (callback == null || executor == null) {
+            Log.e(TAG, " callback or executor can not be null while register callback");
+            return false;
+        }
+        try {
+            sNxpService.setHidTagNotificationCallback(mHidTagCallback);
+        } catch (RemoteException e) {
+            e.printStackTrace();
+            attemptDeadServiceRecovery(e);
+            return false;
+        }
+        mHidTagAppCallback = callback;
+        mAppExecutor = executor;
+        return true;
+    }
+
+    /**
+     *  API for unregister the callback
+     *  registered via registerHidTagNotificationCallback
+     *
+     */
+    @RequiresPermission(android.Manifest.permission.NFC)
+    public void unregisterHidTagNotificationCallback() {
+        try {
+            sNxpService.setHidTagNotificationCallback(null);
+        } catch (RemoteException e) {
+            e.printStackTrace();
+            attemptDeadServiceRecovery(e);
+        }
+        mAppExecutor = null;
+        mHidTagAppCallback = null;
+    }
+
+    /**
+     *  API to check if HID Tag is supported by platform
+     *  NOTE : if this api return false user should not use
+     *         any HID API It may cause unknown behaviour
+     *  @return boolean : returns true if HID Tag supported
+     *                    by platform otherwise false.
+     *
+     */
+    @RequiresPermission(android.Manifest.permission.NFC)
+    public synchronized boolean isHidSupported() {
+      try {
+        return sNxpService.isHidSupported();
+      } catch (RemoteException e) {
+        e.printStackTrace();
+        attemptDeadServiceRecovery(e);
+        return false;
+      }
+    }
+
+    /**
+     *  API to enable/disable HID Tag polling if supported
+     *  NOTE : This api should be use only if isHidSupported()
+     *         returns true
+     *  @param enablePoll : to indicate if need to enable
+     *                      or disable the HID poll.
+     *  @return int : returns 0x00 if success
+     *                otherwise failure status codes.
+     *
+     */
+    @RequiresPermission(android.Manifest.permission.NFC)
+    public synchronized int setHidPollMode(boolean enablePoll) {
+      try {
+        return sNxpService.setHidPollMode(enablePoll);
+      } catch (RemoteException e) {
+        e.printStackTrace();
+        attemptDeadServiceRecovery(e);
+        return STATUS_UNKWNON_ERROR;
+      }
+    }
 
   @RequiresPermission(android.Manifest.permission.NFC)
   public NfcTDAInfo[] discoverTDA(TdaResult tdaResult) {
@@ -275,5 +404,9 @@ public final class NxpNfcAdapter {
       attemptDeadServiceRecovery(e);
     }
     return;
+  }
+
+  public interface HidTagCallback {
+      void onHidTagNotification(byte[] ntf);
   }
 }

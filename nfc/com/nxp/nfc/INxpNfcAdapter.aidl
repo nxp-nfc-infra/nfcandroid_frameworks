@@ -1,5 +1,5 @@
  /*
-  * Copyright 2015-2021,2023 NXP
+  * Copyright 2015-2021,2023, 2026 NXP
   *
   * Licensed under the Apache License, Version 2.0 (the "License");
   * you may not use this file except in compliance with the License.
@@ -16,6 +16,7 @@
 package com.nxp.nfc;
 
 import com.nxp.nfc.DynamicPowerResult;
+import com.nxp.nfc.IHidTagCallback;
 /**
  * @hide
  */
@@ -24,4 +25,8 @@ interface INxpNfcAdapter
     int doWriteT4tData(in byte[] fileId, in byte[] data, int length);
     byte[] doReadT4tData(in byte[] fileId);
     DynamicPowerResult setDynamicPowerConfig(in byte[] config);
+    byte[] hidTagTransceive(in byte[] data);
+    void setHidTagNotificationCallback(IHidTagCallback callback);
+    int setHidPollMode(boolean enablePoll);
+    boolean isHidSupported();
 }
